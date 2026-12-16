@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="ta">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>என் AI</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#000;color:#eee;font:16px/1.6 "Noto Sans Tamil",system-ui,sans-serif;height:100dvh;display:flex}
+button,input,textarea{font:inherit;color:inherit}
+button{background:#1c1c1f;border:1px solid #333;border-radius:10px;padding:8px 14px;cursor:pointer}
+[hidden]{display:none!important}
+#login{position:fixed;inset:0;background:#000;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;z-index:5;text-align:center;padding:20px}
+aside{width:250px;background:#0d0d0f;padding:10px;display:flex;flex-direction:column;gap:8px}
+#list{flex:1;overflow:auto}
+.h{display:flex;gap:4px;margin-bottom:4px}
+.h button:first-child{flex:1;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+header{display:flex;justify-content:space-between;padding:8px 12px;align-items:center}
+#msgs{flex:1;overflow:auto;padding:12px;width:100%;max-width:760px;margin:auto}
+.m{margin-bottom:16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.user{background:#1f1f23;border-radius:16px;padding:8px 14px;margin-left:auto;width:fit-content;max-width:85%}
+.m img{max-width:100%;border-radius:12px;display:block}
+pre{background:#111418;padding:10px;border-radius:8px;overflow:auto;white-space:pre}
+form{display:flex;gap:6px;padding:10px;max-width:760px;width:100%;margin:auto;align-items:end}
+textarea{flex:1;background:#141416;border:1px solid #333;border-radius:14px;padding:9px 12px;resize:none;min-width:0}
+#menu{display:none}
+@media(max-width:700px){aside{position:fixed;inset:0 25% 0 0;z-index:3;display:none}aside.open{display:flex}#menu{display:block}}
+</style>
+</head>
+<body>
+<div id="login">
+<h1>என் AI</h1>
+<p>கேளுங்கள், படம் உருவாக்குங்கள், கோடிங் செய்யுங்கள்.</p>
+<div id="gbtn"></div>
+<button id="in">உள்நுழை</button>
+<p id="lerr"></p>
+</div>
+<aside id="side">
+<button id="new">+ புதிய சேட்</button>
+<div id="list"></div>
+<div id="who"></div>
+<button id="out">லாக் அவுட்</button>
+</aside>
+<main>
+<header><button id="menu">☰</button><b>என் AI</b><span id="left"></span></header>
+<div id="msgs"></div>
+<div id="att" style="text-align:center"></div>
+<form id="f">
+<button type="button" id="add" title="என் படம் சேர்">+</button>
+<input type="file" id="file" accept="image/*" hidden>
+<textarea id="q" rows="1" placeholder="எதையும் கேளுங்கள்"></textarea>
+<button type="button" id="imgb">🎨 படம்</button>
+<button>அனுப்பு</button>
+</form>
+</main>
+<script src="https://js.puter.com/v2/"></script>
+<script>
+const LIMIT=200;              // ஒருவருக்கு ஒரு நாள் பட வரம்பு (100 ஆக மாற்றலாம்)
+const GOOGLE_CLIENT_ID="";    // Google லாகினுக்கு உங்கள் Client ID இங்கே
+const $=id=>document.getElementById(id);
+let user="",chats=[],cur=null,pic=null,busy=false;
+
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const save=()=>{try{localStorage.setItem("c:"+user,JSON.stringify(chats,(k,v)=>k==="img"&&!v.startsWith("http")?undefined:v))}catch{alert("சேமிப்பு நிரம்பியது. பழைய சேட்களை நீக்குங்கள்.")}};
+const day=()=>"n:"+user+":"+new Date().toLocaleDateString("en-CA");
+const used=()=>load(day(),0);
+const count=()=>$("left").textContent="🖼 "+Math.max(0,LIMIT-used());
+
+function start(name){
+  user=name;chats=load("c:"+user,[]);cur=null;
+  $("who").textContent=name;$("login").hidden=true;draw();count();
+}
+async function puterIn(){
+  if(!puter.auth.isSignedIn())await puter.auth.signIn();
+  return (await puter.auth.getUser()).username;
+}
+$("in").onclick=async()=>{
+  try{start(await puterIn())}catch{$("lerr").textContent="உள்நுழைய முடியவில்லை. Popup அனுமதித்து மீண்டும் அழுத்துங்கள்."}
+};
+if(GOOGLE_CLIENT_ID){
+  const s=document.createElement("script");s.src="https://accounts.google.com/gsi/client";
+  s.onload=()=>{
+    google.accounts.id.initialize({client_id:GOOGLE_CLIENT_ID,callback:r=>{
+      const b=r.credential.split(".")[1].replace(/-/g,"+").replace(/_/g,"/");
+      const p=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b),c=>c.charCodeAt(0))));
+      start(p.email);
+    }});
+    google.accounts.id.renderButton($("gbtn"),{theme:"filled_black",size:"large"});
+    $("in").hidden=true;
+  };
+  document.head.append(s);
+}
+$("out").onclick=()=>{try{puter.auth.signOut()}catch{}location.reload()};
+$("menu").onclick=()=>$("side").classList.toggle("open");
+$("new").onclick=()=>{if(busy)return;cur=null;draw();$("side").classList.remove("open")};
+
+function show(m){
+  const d=document.createElement("div");d.className="m "+m.role;
+  if(m.img){const i=new Image();i.src=m.img;const a=document.createElement("a");a.href=m.img;a.download="ai.png";a.target="_blank";a.textContent="பதிவிறக்கு";a.style.color="#8ab4ff";d.append(i,a)}
+  else m.content.split("```").forEach((t,n)=>{const e=document.createElement(n%2?"pre":"span");e.textContent=n%2?t.replace(/^\w*\n/,""):t;d.append(e)});
+  $("msgs").append(d);$("msgs").scrollTop=1e9;return d;
+}
+function draw(){
+  $("msgs").innerHTML="";cur?.msgs.forEach(show);
+  $("list").innerHTML="";
+  chats.forEach(c=>{
+    const r=document.createElement("div");r.className="h";
+    const o=document.createElement("button");o.textContent=c.title;
+    o.onclick=()=>{if(busy)return;cur=c;draw();$("side").classList.remove("open")};
+    const x=document.createElement("button");x.textContent="✕";x.title="நீக்கு";
+    x.onclick=()=>{if(busy)return;chats=chats.filter(a=>a!==c);if(cur===c)cur=null;save();draw()};
+    r.append(o,x);$("list").append(r);
+  });
+}
+$("add").onclick=()=>$("file").click();
+$("file").onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  const u=URL.createObjectURL(f),i=new Image();
+  i.onload=()=>{
+    const k=Math.min(1,1024/Math.max(i.width,i.height)),c=document.createElement("canvas");
+    c.width=i.width*k;c.height=i.height*k;c.getContext("2d").drawImage(i,0,0,c.width,c.height);
+    pic=c.toDataURL("image/jpeg",.9);URL.revokeObjectURL(u);
+    const v=new Image();v.src=pic;v.style.height="70px";
+    const x=document.createElement("button");x.textContent="✕ நீக்கு";x.onclick=clearPic;
+    $("att").replaceChildren(v,x,document.createTextNode(" என்ன மாற்றம் வேண்டும் என்று எழுதி அனுப்புங்கள்"));
+  };
+  i.onerror=()=>alert("இந்தப் படத்தைத் திறக்க முடியவில்லை. JPG அல்லது PNG தேர்வு செய்யுங்கள்.");
+  i.src=u;
+};
+function clearPic(){pic=null;$("att").replaceChildren();$("file").value=""}
+function freeImage(t){
+  return new Promise((ok,no)=>{
+    const i=new Image();
+    i.onload=()=>ok(i);
+    i.onerror=()=>no(new Error("இலவச பட சேவை பிஸி. 1 நிமிடம் கழித்து முயற்சிக்கவும்"));
+    i.src="https://image.pollinations.ai/prompt/"+encodeURIComponent(t)+"?width=1024&height=1024&seed="+Math.floor(Math.random()*1e6);
+  });
+}
+async function send(image){
+  const text=$("q").value.trim();if(!text||busy)return;
+  image=image||pic||/(படம்|image).*(உருவாக்கு|வரை|create|generate)/i.test(text);
+  if(image&&used()>=LIMIT)return alert("இன்றைய பட வரம்பு முடிந்தது. நாளை வாருங்கள்.");
+  busy=true;
+  if(!cur){cur={title:text.slice(0,30),msgs:[]};chats.unshift(cur)}
+  const um={role:"user",content:text};cur.msgs.push(um);$("q").value="";draw();
+  const wait=show({role:"assistant",content:"யோசிக்கிறேன்…"});
+  let reply;
+  try{
+    if(!image||pic)await puterIn();
+    if(image){
+      const el=pic?await puter.ai.txt2img(text,{input_image:pic}):await freeImage(text);
+      reply={role:"assistant",content:"(படம்)",img:el.src};
+      try{localStorage.setItem(day(),used()+1)}catch{}
+      clearPic();
+    }else{
+      const history=[{role:"system",content:"எப்போதும் தமிழில் தெளிவாக பதில் சொல். கோட் கேட்டால் code block-ல் கொடு."},
+        ...cur.msgs.filter(m=>!m.img).slice(-12).map(m=>({role:m.role,content:m.content}))];
+      const r=await puter.ai.chat(history);
+      const c=r.message.content;
+      reply={role:"assistant",content:typeof c==="string"?c:c.map(p=>p.text||"").join("")};
+    }
+    cur.msgs.push(reply);save();draw();count();
+  }catch(e){
+    wait.textContent="பதில் வரவில்லை. இலவச அளவு முடிந்திருக்கலாம் அல்லது இணையம் சரியில்லை. ("+(e?.error?.message||e?.message||"error")+")";
+    $("q").value=text;
+  }
+  busy=false;
+}
+$("f").onsubmit=e=>{e.preventDefault();send(false)};
+$("imgb").onclick=()=>send(true);
+</script>
+</body>
+</html>
